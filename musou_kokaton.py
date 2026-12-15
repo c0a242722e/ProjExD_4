@@ -333,6 +333,26 @@ class Shield(pg.sprite.Sprite):
             self.kill()
 
 
+class Gravity(pg.sprite.Sprite):
+    """
+    重力場に関するクラス
+    """
+    def __init__(self, life: int) -> None:
+        """画面全体を覆う半透明の黒い重力場を作る。"""
+        super().__init__()
+        self.image = pg.Surface(pg.display.get_surface().get_size())
+        self.image.fill((0, 0, 0))
+        self.image.set_alpha(180)
+        self.rect = self.image.get_rect()
+        self.life = life
+
+    def update(self) -> None:
+        """描画前に残り時間を減らし、指定フレーム数を過ぎたら消す。"""
+        self.life -= 1
+        if self.life < 0:
+            self.kill()
+
+
 def main():
     pg.display.set_caption("真！こうかとん無双")
     screen = pg.display.set_mode((WIDTH, HEIGHT))
@@ -346,6 +366,7 @@ def main():
     exps = pg.sprite.Group()
     emys = pg.sprite.Group()
     shields = pg.sprite.Group()
+    gras = pg.sprite.Group()  # 重力場グループ
 
     tmr = 0
     clock = pg.time.Clock()
@@ -367,7 +388,17 @@ def main():
                 if score.value > 50 and len(shields) == 0:
                     shields.add(Shield(bird, 400))
                     score.value -= 50
+            # 重力場の発動
+            if event.type == pg.KEYDOWN and event.key == pg.K_RETURN:
+                if score.value > 200:
+                    gras.add(Gravity(400))
+                    score.value -= 200
+
         screen.blit(bg_img, [0, 0])
+
+        # 重力場の更新と描画
+        gras.update()
+        gras.draw(screen)
 
         if tmr%200 == 0:  # 200フレームに1回，敵機を出現させる
             emys.add(Enemy())
@@ -376,6 +407,14 @@ def main():
             if emy.state == "stop" and tmr%emy.interval == 0:
                 # 敵機が停止状態に入ったら，intervalに応じて爆弾投下
                 bombs.add(Bomb(emy, bird))
+
+        # 重力場と敵機の衝突判定
+        for emy in pg.sprite.groupcollide(emys, gras, True, False):
+            exps.add(Explosion(emy, 100))
+
+        # 重力場と爆弾の衝突判定
+        for bomb in pg.sprite.groupcollide(bombs, gras, True, False):
+            exps.add(Explosion(bomb, 50))
 
         # 斜めのビームの透明な余白では命中させない。
         for emy in pg.sprite.groupcollide(emys, beams, True, True, pg.sprite.collide_mask):
