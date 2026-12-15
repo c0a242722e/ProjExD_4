@@ -41,6 +41,7 @@ class Bird(pg.sprite.Sprite):
     """
     ゲームキャラクター（こうかとん）に関するクラス
     """
+    HYPER_COST = 100
     delta = {  # 押下キーと移動量の辞書
         pg.K_UP: (0, -1),
         pg.K_DOWN: (0, +1),
@@ -72,6 +73,14 @@ class Bird(pg.sprite.Sprite):
         self.rect = self.image.get_rect()
         self.rect.center = xy
         self.speed = 10
+        self.state = "normal"
+        self.hyper_life = 0
+        self.hyper_imgs = {dire: pg.transform.laplacian(img) for dire, img in self.imgs.items()}
+
+    def start_hyper(self) -> None:
+        """500フレームの間、爆弾に当たっても倒れない状態にする。"""
+        self.state = "hyper"
+        self.hyper_life = 500
 
     def change_img(self, num: int, screen: pg.Surface):
         """
@@ -99,7 +108,14 @@ class Bird(pg.sprite.Sprite):
         if not (sum_mv[0] == 0 and sum_mv[1] == 0):
             self.dire = tuple(sum_mv)
             self.image = self.imgs[self.dire]
-        screen.blit(self.image, self.rect)
+        if self.state == "hyper":
+            screen.blit(self.hyper_imgs[self.dire], self.rect)
+            self.hyper_life -= 1
+            if self.hyper_life == 0:
+                self.state = "normal"
+                self.image = self.imgs[self.dire]
+        else:
+            screen.blit(self.image, self.rect)
 
 
 class Bomb(pg.sprite.Sprite):
@@ -263,6 +279,10 @@ def main():
                 return 0
             if event.type == pg.KEYDOWN and event.key == pg.K_SPACE:
                 beams.add(Beam(bird))
+            if (event.type == pg.KEYDOWN and event.key == pg.K_RSHIFT
+                    and score.value > Bird.HYPER_COST):
+                bird.start_hyper()
+                score.value -= Bird.HYPER_COST
         screen.blit(bg_img, [0, 0])
 
         if tmr%200 == 0:  # 200フレームに1回，敵機を出現させる
@@ -283,6 +303,10 @@ def main():
             score.value += 1  # 1点アップ
 
         for bomb in pg.sprite.spritecollide(bird, bombs, True):  # こうかとんと衝突した爆弾リスト
+            if bird.state == "hyper":
+                exps.add(Explosion(bomb, 50))
+                score.value += 1
+                continue
             bird.change_img(8, screen)  # こうかとん悲しみエフェクト
             score.update(screen)
             pg.display.update()
