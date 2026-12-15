@@ -1,4 +1,3 @@
-
 import math
 import os
 import random
@@ -298,6 +297,62 @@ class Life:
             rect.center = (WIDTH - 50 - i * 50, HEIGHT - 50)
             screen.blit(self.image, rect)
 
+
+class Shield(pg.sprite.Sprite):
+    """
+    防御壁のクラス
+    """
+    def __init__(self, bird: Bird, life: int) -> None:
+        """こうかとんの前方に、指定フレーム数だけ有効な防御壁を作る。"""
+        super().__init__()
+        # 幅20、高さがこうかとんの2倍の青い矩形を描画する
+        self.image = pg.Surface((20, bird.rect.height * 2), pg.SRCALPHA)
+        self.image.fill((0, 0, 255))
+
+        # こうかとんの向きから角度を求める
+        vx, vy = bird.dire
+        angle = math.degrees(math.atan2(-vy, vx))
+
+        # 斜めの壁では、回転でできた透明な四隅を当たり判定から除く。
+        self.image = pg.transform.rotate(self.image, angle)
+        self.mask = pg.mask.from_surface(self.image)
+
+        # 斜めでも、こうかとんの中心から約1体分だけ前に置く。
+        direction = pg.Vector2(vx, vy).normalize()
+        self.rect = self.image.get_rect(center=(
+            bird.rect.centerx + round(direction.x * bird.rect.width),
+            bird.rect.centery + round(direction.y * bird.rect.height),
+        ))
+
+        self.life = life
+
+    def update(self) -> None:
+        """最後のフレームの描画後に防御壁を消す。"""
+        self.life -= 1
+        if self.life <= 0:
+            self.kill()
+
+
+class Gravity(pg.sprite.Sprite):
+    """
+    重力場に関するクラス
+    """
+    def __init__(self, life: int) -> None:
+        """画面全体を覆う半透明の黒い重力場を作る。"""
+        super().__init__()
+        self.image = pg.Surface(pg.display.get_surface().get_size())
+        self.image.fill((0, 0, 0))
+        self.image.set_alpha(180)
+        self.rect = self.image.get_rect()
+        self.life = life
+
+    def update(self) -> None:
+        """描画前に残り時間を減らし、指定フレーム数を過ぎたら消す。"""
+        self.life -= 1
+        if self.life < 0:
+            self.kill()
+
+
 def main():
     pg.display.set_caption("真！こうかとん無双")
     screen = pg.display.set_mode((WIDTH, HEIGHT))
@@ -310,6 +365,8 @@ def main():
     beams = pg.sprite.Group()
     exps = pg.sprite.Group()
     emys = pg.sprite.Group()
+    shields = pg.sprite.Group()
+    gras = pg.sprite.Group()  # 重力場グループ
 
     tmr = 0
     clock = pg.time.Clock()
@@ -327,7 +384,21 @@ def main():
                     and score.value > Bird.HYPER_COST):
                 bird.start_hyper()
                 score.value -= Bird.HYPER_COST
+            if event.type == pg.KEYDOWN and event.key == pg.K_s:
+                if score.value > 50 and len(shields) == 0:
+                    shields.add(Shield(bird, 400))
+                    score.value -= 50
+            # 重力場の発動
+            if event.type == pg.KEYDOWN and event.key == pg.K_RETURN:
+                if score.value > 200:
+                    gras.add(Gravity(400))
+                    score.value -= 200
+
         screen.blit(bg_img, [0, 0])
+
+        # 重力場の更新と描画
+        gras.update()
+        gras.draw(screen)
 
         if tmr%200 == 0:  # 200フレームに1回，敵機を出現させる
             emys.add(Enemy())
@@ -336,6 +407,14 @@ def main():
             if emy.state == "stop" and tmr%emy.interval == 0:
                 # 敵機が停止状態に入ったら，intervalに応じて爆弾投下
                 bombs.add(Bomb(emy, bird))
+
+        # 重力場と敵機の衝突判定
+        for emy in pg.sprite.groupcollide(emys, gras, True, False):
+            exps.add(Explosion(emy, 100))
+
+        # 重力場と爆弾の衝突判定
+        for bomb in pg.sprite.groupcollide(bombs, gras, True, False):
+            exps.add(Explosion(bomb, 50))
 
         # 斜めのビームの透明な余白では命中させない。
         for emy in pg.sprite.groupcollide(emys, beams, True, True, pg.sprite.collide_mask):
@@ -346,6 +425,11 @@ def main():
         for bomb in pg.sprite.groupcollide(bombs, beams, True, True, pg.sprite.collide_mask):
             exps.add(Explosion(bomb, 50))  # 爆発エフェクト
             score.value += 1  # 1点アップ
+
+        # 防御壁で受け止めた爆弾を、こうかとんの被弾判定より先に取り除く。
+        for bomb in pg.sprite.groupcollide(bombs, shields, True, False, pg.sprite.collide_mask):
+            exps.add(Explosion(bomb, 50))
+            score.value += 1
 
         for bomb in pg.sprite.spritecollide(bird, bombs, True):  # こうかとんと衝突した爆弾リスト
             if bird.state == "hyper":
@@ -369,6 +453,8 @@ def main():
         bombs.draw(screen)
         exps.update()
         exps.draw(screen)
+        shields.draw(screen)
+        shields.update()
         score.update(screen)
         life.update(screen)
         pg.display.update()
