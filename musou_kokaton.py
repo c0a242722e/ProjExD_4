@@ -34,6 +34,8 @@ def calc_orientation(org: pg.Rect, dst: pg.Rect) -> tuple[float, float]:
     """
     x_diff, y_diff = dst.centerx-org.centerx, dst.centery-org.centery
     norm = math.sqrt(x_diff**2+y_diff**2)
+    if norm == 0:
+        return 0.0, 1.0
     return x_diff/norm, y_diff/norm
 
 
