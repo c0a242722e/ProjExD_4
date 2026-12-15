@@ -141,30 +141,50 @@ class Beam(pg.sprite.Sprite):
     """
     ビームに関するクラス
     """
-    def __init__(self, bird: Bird):
+    original = pg.image.load("fig/beam.png")
+
+    def __init__(self, bird: Bird, angle0: float = 0.0) -> None:
         """
         ビーム画像Surfaceを生成する
         引数 bird：ビームを放つこうかとん
+        引数 angle0：正面から反時計回りにずらす角度（度）
         """
         super().__init__()
-        self.vx, self.vy = bird.dire
-        angle = math.degrees(math.atan2(-self.vy, self.vx))
-        self.image = pg.transform.rotozoom(pg.image.load(f"fig/beam.png"), angle, 1.0)
+        vx, vy = bird.dire
+        angle = math.degrees(math.atan2(-vy, vx)) + angle0
+        self.image = pg.transform.rotozoom(self.original, angle, 1.0)
+        self.mask = pg.mask.from_surface(self.image)
         self.vx = math.cos(math.radians(angle))
         self.vy = -math.sin(math.radians(angle))
         self.rect = self.image.get_rect()
         self.rect.centery = bird.rect.centery+bird.rect.height*self.vy
         self.rect.centerx = bird.rect.centerx+bird.rect.width*self.vx
+        self.position = pg.Vector2(self.rect.center)
         self.speed = 10
 
-    def update(self):
-        """
-        ビームを速度ベクトルself.vx, self.vyに基づき移動させる
-        引数 screen：画面Surface
-        """
-        self.rect.move_ip(self.speed*self.vx, self.speed*self.vy)
+    def update(self) -> None:
+        """斜めの移動量は小数で蓄え、描画位置だけを整数にする。"""
+        self.position.x += self.speed * self.vx
+        self.position.y += self.speed * self.vy
+        self.rect.center = round(self.position.x), round(self.position.y)
         if check_bound(self.rect) != (True, True):
             self.kill()
+
+
+class NeoBeam:
+    """こうかとんの向きを中心に、扇状の弾幕を作る。"""
+
+    def __init__(self, bird: Bird, num: int) -> None:
+        """発射するこうかとんと、一度に発射するビーム数を受け取る。"""
+        self.bird = bird
+        self.num = num
+
+    def gen_beams(self) -> list[Beam]:
+        """正面の1本、または両端が±50度になる等間隔のビームを返す。"""
+        if self.num == 1:
+            return [Beam(self.bird)]
+        step = 100 / (self.num - 1)
+        return [Beam(self.bird, -50 + i * step) for i in range(self.num)]
 
 
 class Explosion(pg.sprite.Sprite):
@@ -282,7 +302,10 @@ def main():
             if event.type == pg.QUIT:
                 return 0
             if event.type == pg.KEYDOWN and event.key == pg.K_SPACE:
-                beams.add(Beam(bird))
+                if event.mod & pg.KMOD_LSHIFT:
+                    beams.add(NeoBeam(bird, 5).gen_beams())
+                else:
+                    beams.add(Beam(bird))
         screen.blit(bg_img, [0, 0])
 
         if tmr%200 == 0:  # 200フレームに1回，敵機を出現させる
@@ -293,12 +316,13 @@ def main():
                 # 敵機が停止状態に入ったら，intervalに応じて爆弾投下
                 bombs.add(Bomb(emy, bird))
 
-        for emy in pg.sprite.groupcollide(emys, beams, True, True).keys():  # ビームと衝突した敵機リスト
+        # 斜めのビームの透明な余白では命中させない。
+        for emy in pg.sprite.groupcollide(emys, beams, True, True, pg.sprite.collide_mask):
             exps.add(Explosion(emy, 100))  # 爆発エフェクト
             score.value += 10  # 10点アップ
             bird.change_img(6, screen)  # こうかとん喜びエフェクト
 
-        for bomb in pg.sprite.groupcollide(bombs, beams, True, True).keys():  # ビームと衝突した爆弾リスト
+        for bomb in pg.sprite.groupcollide(bombs, beams, True, True, pg.sprite.collide_mask):
             exps.add(Explosion(bomb, 50))  # 爆発エフェクト
             score.value += 1  # 1点アップ
 
